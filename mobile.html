@@ -1,0 +1,273 @@
+<html>
+
+<head>
+    <link rel="stylesheet" href="/styles_mobile.css">
+    <link rel="stylesheet" href="../node_modules/font-awesome/css/font-awesome.min.css">
+	<title>PCM Player</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="image/fi.ico" type="image/x-icon">
+   
+    <script src="../node_modules/pcm-player/dist/index.js"></script>
+    <script type="js/worker.js"></script>
+    <title>WEB BROWSER BUG</title>
+	    <link rel="icon" href="image/fi.ico" type="image/x-icon">
+
+</head>
+
+<body "margin:0px;padding:0rem">
+    <!-- <h1>AUDIO VIDEO BROADCAST</h1> -->
+    
+            <h3 style="margin-left:10%"><b>VIDEO & AUDIO STREAM <span class="dot" id="cam_1_red_dot" style="visibility: hidden;"></span></b></h3>
+			            <img id="ESP32-1" src="no_signal.gif" style="width:100%;height:50%;background-color:black;margin:0px;padding: 0pxs;border-radius: 10px;"/>
+            <div><input id="video_feed" value="play" hidden="hidden">
+				<button class="fa fa-play button" id="cam_1_enabler" onclick="buttonFunc('cam_1_enabler')"></button>
+				<!-- <button class="fa fa-save button" id="cam_1_save" onclick="saveFunc('cam_1_enabler')" style="background-color: #008cba;"></button> -->
+				<span id="audio_control">
+					<button id="connectBtn" class=" fa fa-volume-up button" onclick="connect()" style="background-color:green;color:white;position:absolute;margin-left: 6px;"></button>
+					<button id="pauseBtn" class="fa fa-volume-off button" onclick="pause()" style="background-color:#f44336;color:white;position:absolute;margin-left: 6px;padding: 9px 20px;"><b> <b></button>
+					<button id="continueBtn" class="fa fa-volume-up button" onclick="continuePlay()" style="background-color:green;color:white;position:absolute;margin-left: 6px;"></button>
+				</span>
+				<input type="range" max="1" value="1" min="0" id="range" onchange="changeVolume(event)" style="color:black;margin-left: 62px;width: 134px"  step="0.1">
+			</div>			
+
+       
+						<div id="graph" class="graph" ></div> 
+						
+					
+    <script>
+	
+
+        const img_1 = document.getElementById("ESP32-1");
+        const img_2 = document.getElementById("ESP32-2");
+        var imageFrame;
+
+        const WS_URL = 'ws:///192.168.1.100:8888';
+        const ws = new WebSocket(WS_URL);
+        let urlObject_1, urlObject_2;
+
+        window["cam_1_enabler"] = false;
+        window["cam_2_enabler"] = false;
+
+        function saveFunc(source){
+            var blobUrl = source === "cam_1_enabler" ? img_1.src : img_2.src;
+            if(blobUrl.indexOf("blob") == -1){
+                return;
+            }
+            var fileName = getFomattedTime(source === "cam_1_enabler" ? "ESP32CAM1" : "ESP32CAM2") + ".jpeg";
+            forceDownload(blobUrl, fileName);
+        }
+
+        function getFomattedTime(camInfo){
+            var today = new Date();
+            var y = today.getFullYear();
+            var m = today.getMonth() + 1;
+            var d = today.getDate();
+            var h = today.getHours();
+            var mi = today.getMinutes();
+            var s = today.getSeconds();
+            return camInfo + "-" + y + "-" + m + "-" + d + "-" + h + "-" + mi + "-" + s;
+        }
+
+        function forceDownload(url, fileName){
+            var xhr = new XMLHttpRequest();
+            xhr.open("GET", url, true);
+            xhr.responseType = "blob";
+            xhr.onload = function (){
+                var urlCreator = window.URL || window.webkitURL;
+                var imageUrl = urlCreator.createObjectURL(this.response);
+                var tag = document.createElement("a");
+                tag.href = imageUrl;
+                tag.download = fileName;
+                document.body.appendChild(tag);
+                tag.click();
+                document.body.removeChild(tag);
+            };
+            xhr.send();
+        }
+
+        function buttonFunc(source){
+            var xes = document.getElementById(source);
+            var x = document.getElementById("video_feed");
+            if(x.value === "play"){
+                x.value = "pause";
+				xes.classList.remove("fa-play");
+				xes.classList.add("fa-pause");
+                window[source] = true;
+            }else{
+                x.value = "play";
+				xes.classList.remove("fa-pause");
+				xes.classList.add("fa-play");
+                window[source] = false;
+            }
+        }
+
+        function hideRedDot(){
+            document.getElementById("cam_1_red_dot").style.visibility = "hidden";
+            document.getElementById("cam_2_red_dot").style.visibility = "hidden";
+        }
+
+        setInterval(hideRedDot, 1000);
+
+        ws.onopen = () => {
+            console.log(`Connected to ${WS_URL}`);
+            ws.send("WEB_CLIENT");
+        };
+
+        ws.onmessage = async (message) => {
+            const arrayBuffer = message.data;
+            
+            var blobObj = new Blob([arrayBuffer]);
+            const buf = await blobObj.arrayBuffer();
+            var uint8 = new Uint8Array(buf.slice(12, 13));
+            var currentCam = uint8[0];
+            console.log("current Cam: ", currentCam);
+
+            if(currentCam == 1){
+                imageFrame = img_1;
+                document.getElementById("cam_1_red_dot").style.visibility = "visible";
+                if(!window["cam_1_enabler"]) return;
+                if (urlObject_1) {
+                    URL.revokeObjectURL(urlObject_1);
+                }
+                urlObject_1 = URL.createObjectURL(blobObj);
+                imageFrame.src = urlObject_1;
+            }else{
+                imageFrame = img_2;
+                document.getElementById("cam_2_red_dot").style.visibility = "visible";
+                if (!window["cam_2_enabler"]) return;
+                if (urlObject_2) {
+                    URL.revokeObjectURL(urlObject_2);
+                }
+                urlObject_2 = URL.createObjectURL(blobObj);
+                imageFrame.src = urlObject_2;
+            }
+        }
+    </script>
+	 <script>
+
+    function addDarkmodeWidget() {
+        new Darkmode().showWidget();
+    }
+    <!-- window.addEventListener('load', addDarkmodeWidget); -->
+
+   
+    var connectBtn = document.getElementById("connectBtn");
+    var pauseBtn = document.getElementById("pauseBtn");
+    var continueBtn = document.getElementById("continueBtn");
+   pauseBtn.style.visibility="hidden";
+   continueBtn.style.visibility="hidden";
+    connectBtn.disabled = false;
+    pauseBtn.disabled = true;
+    continueBtn.disabled = true;
+
+    var worker = new Worker('js/worker.js')
+    <!-- worker.addEventListener('message', function (e) { -->
+        
+        <!-- graphDataArray = graphDataArray.concat(e.data) -->
+        <!-- graphDataArray.splice(0, 1) -->
+
+        <!-- var data_update = { -->
+            <!-- y: [graphDataArray] -->
+        <!-- }; -->
+
+        <!-- Plotly.update('graph', data_update) -->
+    <!-- }, false); -->
+
+    const arrayLength = 100
+    <!-- var graphDataArray = [] -->
+
+    <!-- for (var i = 0; i < arrayLength; i++) { -->
+        <!-- graphDataArray[i] = 0; -->
+    <!-- } -->
+
+    <!-- var layout = { -->
+       <!-- // title: 'Streaming Data', -->
+        <!-- paper_bgcolor: "#202", -->
+        <!-- plot_bgcolor: "#000", -->
+		<!-- height:350, -->
+			
+            <!-- xaxis: { -->
+                <!-- domain: [0, 1], -->
+                <!-- showticklabels: false, -->
+                <!-- color: "#FFF", -->
+				<!-- anchor: 'y', -->
+            <!-- }, -->
+            <!-- yaxis: { domain: [0, 1], -->
+            <!-- color: "#FFF", -->
+			<!-- height:100, -->
+            <!-- rangemode: "auto", -->
+            <!-- }, -->
+        <!-- } -->
+    <!-- var config = {responsive:true} -->
+	
+    <!-- Plotly.newPlot('graph', [{ -->
+        <!-- y: graphDataArray, -->
+        <!-- mode: 'lines', -->
+		
+        <!-- line: { color: '#f44336' } -->
+    <!-- }], layout); -->
+
+    let player;
+    window.connect = function connect() {
+
+
+        connectBtn.disabled = !connectBtn.disabled;
+		
+		pauseBtn.style.visibility="visible";
+		connectBtn.style.visibility="hidden";
+						  continueBtn.style.visibility="hidden";
+							<!-- player.volume(1); -->
+        pauseBtn.disabled = !pauseBtn.disabled;
+      
+
+
+        player = new PCMPlayer({
+            inputCodec: 'Int16',
+            channels: 1,
+            sampleRate: 32000,
+            <!-- sampleRate: 16000, -->
+            <!-- sampleRate: 44100, -->
+        });
+			 	        player.volume(1)
+
+        const WS_URL = 'ws:///192.168.1.100:8889'
+        var ws = new WebSocket(WS_URL)
+		<!-- alert(ws.status); -->
+        ws.binaryType = 'arraybuffer'
+        ws.addEventListener('message', function (event) {
+            if(continueBtn.disabled){
+                player.feed(event.data)
+                worker.postMessage(event.data) // Remove if it makes the web browser slow.
+            }
+        });
+    }
+
+    window.changeVolume = function changeVolume(e) {
+        player.volume(document.querySelector('#range').value)
+    }
+    window.pause = async function pause() {
+        pauseBtn.disabled = true;
+		  
+		  pauseBtn.style.visibility="hidden";
+		connectBtn.style.visibility="hidden";
+						  continueBtn.style.visibility="visible";
+						  
+
+
+        continueBtn.disabled = false;
+        await player.pause()
+    }
+    window.continuePlay = function continuePlay() {
+        player.continue()
+        pauseBtn.disabled = false;
+        continueBtn.disabled = true;
+				 
+						   pauseBtn.style.visibility="visible";
+		connectBtn.style.visibility="hidden";
+						  continueBtn.style.visibility="hidden";
+
+    }
+	
+</script>
+</body>
+</html>

@@ -1,0 +1,229 @@
+<html>
+
+<head>
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="../node_modules/font-awesome/css/font-awesome.min.css">
+    <!-- <link rel="stylesheet" href="../node_modules/bootstrap/dist/css/bootstrap.min.css"> -->
+	<title>My Player</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- <link href='http://fonts.googleapis.com/css?family=Roboto' rel='stylesheet' type='text/css'> -->
+    <link rel="icon" href="image/fi.ico" type="image/x-icon">
+    <!-- <script src="https://cdn.jsdelivr.net/npm/darkmode-js@1.5.7/lib/darkmode-js.min.js"></script> -->
+    <!-- <script src="https://cdn.plot.ly/plotly-latest.min.js" charset="utf-8"></script> -->
+    <!-- <script src="https://unpkg.com/pcm-player"></script> -->
+    <script src="../node_modules/pcm-player/dist/index.js"></script>
+    <!-- <script src="../node_modules/bootstrap/dist/js/bootstrap.js"></script> -->
+    <script type="js/worker.js"></script>
+    <title>WEB BROWSER BUG</title>
+	    <link rel="icon" href="image/fi.ico" type="image/x-icon">
+
+</head>
+
+<body>
+    <!-- <h1>AUDIO VIDEO BROADCAST</h1> -->
+    <h2 style="margin:0px"><b>LIVE VIDEO & AUDIO FEED 
+	<!-- <span class="dot mt-2" id="cam_1_red_dot" style="visibility: hidden;"></span> -->
+	</b></h2>
+	<img id="ESP32-1" src="no_signal.gif" style="width:90%;height:85%;background-color:black;margin:0% 5%;border:2px solid white;border-radius: 10px;"/>
+    <div style="position:absolute;top: 6.5%;left: 5.15%;background-color:black;color:white;">LIVE<span class="dot" id="cam_1_red_dot" style="visibility: hidden;"></div>
+	<div style="margin-left:5%">
+		<input id="video_feed" value="play" hidden="hidden">
+		<button class="fa fa-video-camera button" id="cam_1_enabler" onclick="buttonFunc('cam_1_enabler')"></button>
+		<button class="fa fa-save button" id="cam_1_save" onclick="saveFunc('cam_1_enabler')" style="background-color: #008cba;margin-top: 6px;"></button>
+		<span id="audio_control">
+			<button id="connectBtn" class=" fa fa-2x fa-volume-off " onclick="connect()" style="background-color:transparent;border:transparent;color:white;position:absolute;margin-top: 6px;margin-left: 22px;"></button>
+			<button id="pauseBtn" class="fa fa-2x fa-volume-up" onclick="pause()" style="background-color:transparent;border:transparent;color:white;position:absolute;margin-top: 6px;margin-left: 22px;"></button>
+			<button id="continueBtn" class="fa fa-2x fa-volume-off " onclick="continuePlay()" style="background-color:transparent;border:transparent;color:white;position:absolute;margin-top: 6px;margin-left: 22px;"></button>
+		</span>
+		<input type="range" max="1" value="0" min="0" id="range" onchange="changeVolume(event)" style="color:black;margin-left:100px" step="0.1">
+		<!-- <button id="startRecording" class="button" onclick="startRecording()" style="background-color: #f44336;margin-top: 6px;">Start Recording</button> -->
+		<!-- <button id="stopRecording" onclick="stopRecording()" class="button" style="background-color: #f44336;margin-top: 6px;" disabled>Stop Recording</button> -->
+	</div>
+    <script>
+	
+		
+        const img_1 = document.getElementById("ESP32-1");
+        const img_2 = document.getElementById("ESP32-2");
+        var x = document.getElementById("video_feed");
+		var xes = document.getElementById("cam_1_enabler");
+		var imageFrame;
+		var camera_alert=0;
+        
+		const WS_URL = 'ws://192.168.1.100:8888';
+        const ws = new WebSocket(WS_URL);
+        let urlObject_1, urlObject_2;
+
+        window["cam_1_enabler"] = true;
+        window["cam_2_enabler"] = false;
+		// this funtion is usd to play or pause  video
+		function buttonFunc(source){
+			<!-- alert(source); -->
+            if(x.value === "play"){
+                x.value = "pause";
+				xes.classList.remove("fa-play");
+				xes.classList.add("fa-pause");
+                window[source] = true;
+            }else{
+                x.value = "play";
+				xes.classList.remove("fa-pause");
+				xes.classList.add("fa-play");
+                window[source] = false;
+            }
+        }
+		buttonFunc("cam_1_enabler");
+		//this functio is used to take snapshot of video
+        function saveFunc(source){
+            var blobUrl = source === "cam_1_enabler" ? img_1.src : img_2.src;
+            if(blobUrl.indexOf("blob") == -1){
+                return;
+            }
+            var fileName = getFomattedTime(source === "cam_1_enabler" ? "ESP32CAM1" : "ESP32CAM2") + ".jpeg";
+            forceDownload(blobUrl, fileName);
+        }
+		// get date and time that is used for renaming file
+        function getFomattedTime(camInfo){
+            var today = new Date();
+            var y = today.getFullYear();
+            var m = today.getMonth() + 1;
+            var d = today.getDate();
+            var h = today.getHours();
+            var mi = today.getMinutes();
+            var s = today.getSeconds();
+            return camInfo + "-" + y + "-" + m + "-" + d + "-" + h + "-" + mi + "-" + s;
+        }
+		// this function is used to download file only
+        function forceDownload(url, fileName){
+            var xhr = new XMLHttpRequest();
+            xhr.open("GET", url, true);
+            xhr.responseType = "blob";
+            xhr.onload = function (){
+                var urlCreator = window.URL || window.webkitURL;
+                var imageUrl = urlCreator.createObjectURL(this.response);
+                var tag = document.createElement("a");
+                tag.href = imageUrl;
+                tag.download = fileName;
+                document.body.appendChild(tag);
+                tag.click();
+                document.body.removeChild(tag);
+            };
+            xhr.send();
+        }
+
+       //this function is used to intimate if video is connected or not
+        function hideRedDot(){
+            document.getElementById("cam_1_red_dot").style.visibility = "hidden";
+            document.getElementById("cam_2_red_dot").style.visibility = "hidden";
+        }
+
+        setInterval(hideRedDot, 500);
+		//on websocket open log client
+        ws.onopen = () => {
+            console.log(`Connected to ${WS_URL}`);
+            ws.send("WEB_CLIENT");
+        };
+		//on web socket get message to check if it contain data or not
+        ws.onmessage = async (message) => {
+            const arrayBuffer = message.data;
+            
+            var blobObj = new Blob([arrayBuffer]);
+            const buf = await blobObj.arrayBuffer();
+            var uint8 = new Uint8Array(buf.slice(12, 13));
+            var currentCam = uint8[0];
+            console.log("current Cam: ", currentCam);
+
+            if(currentCam == 1){
+                imageFrame = img_1;
+                document.getElementById("cam_1_red_dot").style.visibility = "visible";
+                if(!window["cam_1_enabler"]) return;
+                if (urlObject_1) {
+                    URL.revokeObjectURL(urlObject_1);
+                }
+                urlObject_1 = URL.createObjectURL(blobObj);
+                imageFrame.src = urlObject_1;
+				if(camera_alert==0)
+				{
+					<!-- alert("camera is connected"); -->
+					camera_alert=1;
+				}
+            }
+        }
+    </script>
+	<script>
+
+ 
+    <!-- window.addEventListener('load', addDarkmodeWidget); -->
+
+   
+    var connectBtn = document.getElementById("connectBtn");
+    var pauseBtn = document.getElementById("pauseBtn");
+    var continueBtn = document.getElementById("continueBtn");
+    var volume = document.getElementById("range");
+	volume.value="0";
+   pauseBtn.style.visibility="hidden";
+   continueBtn.style.visibility="hidden";
+    connectBtn.disabled = false;
+    pauseBtn.disabled = true;
+    continueBtn.disabled = true;
+
+    var worker = new Worker('js/worker.js')
+    const arrayLength = 100
+    let player;
+	//this function is used to connect to port and take audio feed from source it it is transmiting any
+	//to play audio feed we use pcm player
+	//set volume to max
+    window.connect = function connect() {
+        connectBtn.disabled = !connectBtn.disabled;
+		pauseBtn.style.visibility="visible";
+		connectBtn.style.visibility="hidden";
+		continueBtn.style.visibility="hidden";
+        pauseBtn.disabled = !pauseBtn.disabled;
+		player = new PCMPlayer({
+            inputCodec: 'Int16',
+            channels: 1,
+            sampleRate: 32000,
+            <!-- sampleRate: 16000, -->
+            <!-- sampleRate: 44100, -->
+        });
+        const WS_URL = 'ws:///192.168.1.100:8889'
+        var ws = new WebSocket(WS_URL)
+		<!-- alert(ws.status); -->
+        ws.binaryType = 'arraybuffer'
+        ws.addEventListener('message', function (event) {
+            if(continueBtn.disabled){
+                player.feed(event.data)
+                worker.postMessage(event.data) // Remove if it makes the web browser slow.
+            }
+        });
+		player.volume(1);
+		volume.value="1";
+    }
+	//this function is used to change volume of audio
+    window.changeVolume = function changeVolume(e) {
+        player.volume(document.querySelector('#range').value)
+    }
+	//this function is used to pause player
+    window.pause = async function pause() {
+        pauseBtn.disabled = true;
+		pauseBtn.style.visibility="hidden";
+		connectBtn.style.visibility="hidden";
+		continueBtn.style.visibility="visible";
+        continueBtn.disabled = false;
+        await player.pause()
+		player.volume(0);
+		volume.value="0";
+    }
+    window.continuePlay = function continuePlay() {
+        player.continue()
+        pauseBtn.disabled = false;
+        continueBtn.disabled = true;
+		pauseBtn.style.visibility="visible";
+		connectBtn.style.visibility="hidden";
+		continueBtn.style.visibility="hidden";
+		player.volume(1);
+		volume.value="1";
+    }
+	
+</script>
+	
+</body>
+</html>

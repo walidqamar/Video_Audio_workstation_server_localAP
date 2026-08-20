@@ -1,0 +1,267 @@
+<html>
+<head>
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="../node_modules/font-awesome/css/font-awesome.min.css">
+    <title>ESP32 LIVE - Recording Enabled</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="image/fi.ico" type="image/x-icon">
+    <script src="../node_modules/pcm-player/dist/index.js"></script>
+    <style>
+        .dot { height: 10px; width: 10px; background-color: red; border-radius: 50%; display: inline-block; margin-left: 5px; }
+        .button { padding: 10px; cursor: pointer; border-radius: 5px; border: none; color: white; margin-right: 5px; }
+    </style>
+</head>
+
+<body>
+    <h2 style="margin:0px"><b>LIVE VIDEO & AUDIO FEED</b></h2>
+
+
+
+    <div style="position:absolute;top: 6.5%;left: 5.15%;background-color:black;color:white;">
+        LIVE<span class="dot" id="cam_1_red_dot" style="visibility: hidden;"></span>
+        <span id="recordingTimer" style="margin-left: 10px; color: #ff4d4d; font-family: monospace; display: none;">00:00</span>
+    </div>
+
+
+
+    <img id="ESP32-1" src="no_signal.gif" style="width:90%;height:85%;background-color:black;margin:0% 5%;border:2px solid white;border-radius: 10px;"/>
+    <canvas id="recordCanvas" width="640" height="480" style="display:none;"></canvas>
+
+    <div style="position:absolute;top: 6.5%;left: 5.15%;background-color:black;color:white;">
+        LIVE<span class="dot" id="cam_1_red_dot" style="visibility: hidden;"></span>
+    </div>
+
+    <div style="margin-left:5%; margin-top: 10px;">
+        <input id="video_feed" value="play" hidden="hidden">
+        <!-- <button class="fa fa-video-camera button" id="cam_1_enabler" onclick="buttonFunc('cam_1_enabler')" style="background-color: #4CAF50;"></button> -->
+        <button class="fa fa-camera button" id="cam_1_save" onclick="saveFunc('cam_1_enabler')" style="background-color: #008cba;"></button>
+        
+        <span id="audio_control" style="position: relative; display: inline-block; width: 60px; height: 40px; vertical-align: middle;">
+            <button id="connectBtn" class="fa fa-2x fa-volume-off" onclick="connect()" style="background-color:transparent;border:transparent;color:white;position:absolute;"></button>
+            <button id="pauseBtn" class="fa fa-2x fa-volume-up" onclick="pause()" style="background-color:transparent;border:transparent;color:white;position:absolute; visibility:hidden;"></button>
+            <button id="continueBtn" class="fa fa-2x fa-volume-off" onclick="continuePlay()" style="background-color:transparent;border:transparent;color:white;position:absolute; visibility:hidden;"></button>
+        </span>
+
+        <input type="range" max="1" value="0" min="0" id="range" onchange="changeVolume(event)" style="color:black; margin-left:10px" step="0.1">
+        
+        <button id="recordBtn" class="button" onclick="toggleRecording()" style="background-color:#02191c;">Start Recording</button>
+    </div>
+
+    <script>
+        let timerInterval;
+        let startTime;
+
+        function updateTimer() {
+            const now = Date.now();
+            const diff = now - startTime;
+            const minutes = Math.floor(diff / 60000).toString().padStart(2, '0');
+            const seconds = Math.floor((diff % 60000) / 1000).toString().padStart(2, '0');
+            document.getElementById('recordingTimer').innerText = `${minutes}:${seconds}`;
+        }
+
+
+
+
+
+
+        const img_1 = document.getElementById("ESP32-1");
+        var x = document.getElementById("video_feed");
+        var xes = document.getElementById("cam_1_enabler");
+        const HOST = window.location.hostname;
+        const WS_URL_VIDEO = `ws://${HOST}:8888`;
+        const WS_URL_AUDIO = `ws://${HOST}:8889`;
+        const ws = new WebSocket(WS_URL_VIDEO);
+        let urlObject_1;
+        window["cam_1_enabler"] = true;
+
+        function buttonFunc(source){
+            if(x.value === "play"){
+                x.value = "pause"; xes.classList.remove("fa-video-camera"); xes.classList.add("fa-stop");
+                window[source] = false;
+            } else {
+                x.value = "play"; xes.classList.remove("fa-stop"); xes.classList.add("fa-video-camera");
+                window[source] = true;
+            }
+        }
+
+        function saveFunc(source){
+            if(img_1.src.indexOf("blob") == -1) return;
+            var tag = document.createElement("a");
+            tag.href = img_1.src; tag.download = "Snapshot-" + Date.now() + ".jpeg";
+            document.body.appendChild(tag); tag.click(); document.body.removeChild(tag);
+        }
+
+        function hideRedDot(){ document.getElementById("cam_1_red_dot").style.visibility = "hidden"; }
+        setInterval(hideRedDot, 500);
+
+        ws.onmessage = async (message) => {
+            const blobObj = new Blob([message.data]);
+            const buf = await blobObj.arrayBuffer();
+            var uint8 = new Uint8Array(buf.slice(12, 13));
+            if(uint8[0] == 1 && window["cam_1_enabler"]){
+                document.getElementById("cam_1_red_dot").style.visibility = "visible";
+                if (urlObject_1) URL.revokeObjectURL(urlObject_1);
+                urlObject_1 = URL.createObjectURL(blobObj);
+                img_1.src = urlObject_1;
+            }
+        };
+
+        // --- AUDIO & RECORDING ---
+        var player;
+        let mediaRecorder;
+        let recordedChunks = [];
+        let isRecording = false;
+
+        window.connect = function connect() {
+            document.getElementById("connectBtn").style.visibility = "hidden";
+            document.getElementById("pauseBtn").style.visibility = "visible";
+            
+            player = new PCMPlayer({
+                inputCodec: 'Int16',
+                channels: 1,
+                sampleRate: 32000, 
+                flushTime: 500 
+            });
+
+            // CRITICAL: Connect the gainNode to the speakers immediately
+            player.gainNode.connect(player.audioCtx.destination);
+
+            var wsAudio = new WebSocket(WS_URL_AUDIO);
+            wsAudio.binaryType = 'arraybuffer';
+            wsAudio.onmessage = (event) => {
+                //---------------------I changed the below line in connect function.
+                //if(document.getElementById("continueBtn").style.visibility === "visible") return;
+                player.feed(event.data);
+            };
+            player.volume(1);
+            document.getElementById("range").value = "1";
+        }
+
+        function toggleRecording() {
+            if (!isRecording) startRecording();
+            else stopRecording();
+        }
+
+        async function startRecording() {
+            if (!player || !player.audioCtx) return alert("Connect Audio First!");
+
+
+
+            startTime = Date.now();
+            document.getElementById('recordingTimer').style.display = 'inline';
+            document.getElementById('recordingTimer').innerText = "00:00";
+            timerInterval = setInterval(updateTimer, 1000);
+            
+            // Ensure the audio context is active
+            if (player.audioCtx.state === 'suspended') await player.audioCtx.resume();
+
+            isRecording = true;
+            recordedChunks = [];
+            const btn = document.getElementById('recordBtn');
+            btn.innerText = "Stop Recording";
+            btn.style.backgroundColor = "#f44336";
+
+            const canvas = document.getElementById('recordCanvas');
+            const ctx = canvas.getContext('2d');
+    
+            function drawFrame() {
+                if (isRecording) {
+                    ctx.drawImage(img_1, 0, 0, canvas.width, canvas.height);
+                    requestAnimationFrame(drawFrame);
+                }
+            }
+            drawFrame();
+
+            // Capture Video at 30fps
+            const videoStream = canvas.captureStream(30);
+            
+            // Create Audio Destination
+            const dest = player.audioCtx.createMediaStreamDestination();
+            
+            // Routing: Source -> GainNode -> Destination (Recorder)
+            // Note: The GainNode is already connected to speakers in the connect() function
+            player.gainNode.connect(dest);
+
+            // Verify we actually have an audio track
+            const audioTracks = dest.stream.getAudioTracks();
+            if (audioTracks.length === 0) {
+                console.error("No audio tracks found in destination stream");
+            }
+
+            const combinedStream = new MediaStream([
+                videoStream.getVideoTracks()[0],
+                audioTracks[0]
+            ]);
+
+            // MIME type check for Windows/Chrome compatibility
+            const mimeType = 'video/webm;codecs=vp8,opus';
+            
+            mediaRecorder = new MediaRecorder(combinedStream, {
+                mimeType: mimeType,
+                videoBitsPerSecond: 2500000, // 2.5 Mbps for clear video
+                audioBitsPerSecond: 128000
+            });
+
+            mediaRecorder.ondataavailable = (e) => {
+                if (e.data && e.data.size > 0) {
+                    recordedChunks.push(e.data);
+                    console.log("Data chunk received:", e.data.size); // Debugging
+                }
+            };
+
+            mediaRecorder.onstop = () => {
+                if (recordedChunks.length === 0) {
+                    alert("Recording failed: No data captured. Try refreshing.");
+                    return;
+                }
+                const blob = new Blob(recordedChunks, { type: 'video/webm' });
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                a.download = `Stream-${Date.now()}.webm`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+            };
+
+            // Start recording with 1-second chunks
+            mediaRecorder.start(1000); 
+        }
+        function stopRecording() {
+            isRecording = false;
+            mediaRecorder.stop();
+
+
+            clearInterval(timerInterval);
+            document.getElementById('recordingTimer').style.display = 'none';
+
+            // const btn1 = document.getElementById('recordBtn');
+            // btn.innerText = "Start Recording";
+            // btn.style.backgroundColor = "#02191c";
+
+
+
+            const btn = document.getElementById('recordBtn');
+            btn.innerText = "Start Recording";
+            //btn.style.backgroundColor = "#f44336";
+            btn.style.backgroundColor = "#02191c";
+        }
+
+        window.changeVolume = (e) => { if(player) player.volume(e.target.value); };
+        window.pause = () => { 
+            //player.pause();
+            if(player) player.volume(0); 
+            document.getElementById("pauseBtn").style.visibility = "hidden"; 
+            document.getElementById("continueBtn").style.visibility = "visible"; 
+        };
+        window.continuePlay = () => { 
+            //player.continue();
+            if(player) {
+                const val = document.getElementById("range").value;
+                player.volume(val);
+            } 
+            document.getElementById("pauseBtn").style.visibility = "visible";
+            document.getElementById("continueBtn").style.visibility = "hidden";
+        };
+    </script>
+</body>
+</html>
